@@ -1,6 +1,6 @@
 // Offline copy of the family tree, written by scripts/web_app.py. Network first: an online phone always gets the
 // latest build and refreshes the copy; offline, the last copy opens. Each build renames the cache.
-const CACHE = "family-tree-132efbb577e6";
+const CACHE = "family-tree-6882e06a6d9c";
 const FILES = ["./", "manifest.webmanifest", "icon-192.png", "icon-512.png", "icon-maskable-512.png"];
 
 self.addEventListener("install", event => {
