@@ -70,7 +70,9 @@
   --ghost-h: 44;
   --card-radius: 10;
   --gen-gap: 90;
-  --arch-rise: 0.6;          /* a link to a parent in the child's own row arches this share of --gen-gap above the cards */
+  --same-row-width: 0.5;     /* a link to a parent in the child's own row is this share of the usual line width */
+  --same-row-rise: 0.3;      /* that link runs along the gap above the row, this share of --gen-gap over the cards */
+  --same-row-drop: 0.12;     /* and turns this share of --gen-gap under the parent's card, above the marriage label */
   --slot-gap: 12;
   --thread-w: 2.5;
   --thread-taper: 0.95;
@@ -188,7 +190,9 @@
   --print-thread-w: 0.9;     /* the oldest row's lines; each row nearer the start person adds the taper */
   --print-thread-taper: 0.42;
   --print-thread-sep: 0.55;  /* between the braided lines below the start person's parents */
-  --print-arch-rise: 0.6;    /* a line to a parent in the child's own row arches this share of the gap above that row */
+  --print-same-row-width: 0.5;  /* a line to a parent in the child's own row is this share of the usual line width */
+  --print-same-row-rise: 0.3;   /* it runs along the gap above the row, this share of that gap over the cards */
+  --print-same-row-drop: 0.12;  /* and turns this share of the gap below the row under the parent's card */
   --print-card-line: 0.4;    /* card border */
   --print-flag-line: 0.15;   /* the thin frame around each flag */
   --print-min-pt: 8;         /* the script refuses a sheet whose smallest text would print smaller than this, pt */
@@ -387,6 +391,7 @@ button:focus-visible, input:focus-visible, .drawer a:focus-visible {
 .key .dashed { width: var(--key-dash-w); height: 0; border: 0; border-radius: 0; border-top: var(--focus-w) dashed var(--ink-soft); }
 .key .unproven { background: var(--unproven-ink); border-color: var(--unproven-ink); }
 .key .fading { width: var(--key-dash-w); height: var(--focus-w); border: 0; border-radius: 0; background: linear-gradient(to right, var(--ink-soft), transparent); }
+.key .thin { width: var(--key-dash-w); height: var(--hairline); border: 0; border-radius: 0; background: var(--ink-soft); }
 
 /* Drawer */
 .scrim {
@@ -540,6 +545,7 @@ body.drawer-open .scrim { opacity: 1; pointer-events: auto; }
     <li><i class="missing"></i><span data-i18n="keyMissing"></span></li>
     <li><i class="dashed"></i><span data-i18n="keyIndexLink"></span></li>
     <li><i class="fading"></i><span data-i18n="keyUnprovenLink"></span></li>
+    <li><i class="thin"></i><span data-i18n="keySameRowLink"></span></li>
   </ul>
   <div class="zoom" role="group" data-i18n-aria="zoomGroup">
     <button type="button" id="zoom-in" data-i18n-aria="zoomIn">+</button>
@@ -570,7 +576,8 @@ body.drawer-open .scrim { opacity: 1; pointer-events: auto; }
   const str = name => css.getPropertyValue(name).trim();
   const G = {
     cardW: num("--card-w"), cardH: num("--card-h"), ghostW: num("--ghost-w"), ghostH: num("--ghost-h"),
-    radius: num("--card-radius"), genGap: num("--gen-gap"), slotGap: num("--slot-gap"), archRise: num("--arch-rise"),
+    radius: num("--card-radius"), genGap: num("--gen-gap"), slotGap: num("--slot-gap"), sameRowWidth: num("--same-row-width"),
+    sameRowDrop: num("--same-row-drop"), sameRowRise: num("--same-row-rise"),
     threadW: num("--thread-w"), taper: num("--thread-taper"), threadSep: num("--thread-sep"),
     markerR: num("--marker-r"), markerInset: num("--marker-inset"),
     flagW: num("--flag-w"), flagH: num("--flag-h"), flagInset: num("--flag-inset"), flagGap: num("--flag-gap"), flagBetween: num("--flag-between"), flagRadius: num("--flag-radius"),
@@ -612,6 +619,7 @@ body.drawer-open .scrim { opacity: 1; pointer-events: auto; }
       keyRecords: "Records read", keyIndex: "Index entry only", keyMemory: "Family memory", keyMissing: "Not found yet",
       keyIndexLink: "Dashed line: link from an index only",
       keyUnproven: "Unproven", keyUnprovenLink: "Fading line: unproven link",
+      keySameRowLink: "Thin line: parent in the child's own row",
       unprovenNote: "Unproven: a lead shown on the tree until another record confirms it.",
       summary: s => `${s.people} people across ${s.generations} generations, ${s.records} original records read. Updated ${s.updated}.`,
       gen: g => ["You", "Parents", "Grandparents", "Great-grandparents"][g] ?? `${g - 2}× great-grandparents`,
@@ -637,6 +645,7 @@ body.drawer-open .scrim { opacity: 1; pointer-events: auto; }
       keyRecords: "Documento leído", keyIndex: "Solo índice", keyMemory: "Memoria familiar", keyMissing: "Sin encontrar aún",
       keyIndexLink: "Línea discontinua: vínculo solo de índice",
       keyUnproven: "Sin probar", keyUnprovenLink: "Línea que se desvanece: vínculo sin probar",
+      keySameRowLink: "Línea fina: padre o madre en la misma fila",
       unprovenNote: "Sin probar: una pista que se muestra en el árbol hasta que otro documento la confirme.",
       summary: s => `${R ? `Árbol de ${R}. ` : ""}${s.people} personas en ${s.generations} generaciones, ${s.records} documentos originales leídos. Actualizado el ${s.updatedEs}.`,
       gen: g => g === 0 ? (R || "Inicio") : ({ 1: "Padres", 2: "Abuelos", 3: "Bisabuelos", 4: "Tatarabuelos", 5: "Trastatarabuelos" }[g]
@@ -719,6 +728,35 @@ body.drawer-open .scrim { opacity: 1; pointer-events: auto; }
   const offsetsFor = (list, gen) => list.map((_, i) => (i - (list.length - 1) / 2) * (widthAt(gen) + G.threadSep));
   const threadsOf = new Map();
 
+  // A path through the points with each corner rounded by at most `radius` and half of the shorter side next to it.
+  function rounded(points, radius) {
+    const d = [`M${points[0][0]} ${points[0][1]}`];
+    for (let i = 1; i < points.length - 1; i++) {
+      const [[px, py], [cx, cy], [nx, ny]] = [points[i - 1], points[i], points[i + 1]];
+      const a = Math.hypot(px - cx, py - cy), b = Math.hypot(nx - cx, ny - cy);
+      const r = Math.min(radius, a / 2, b / 2);
+      d.push(`L${cx + (px - cx) * r / a} ${cy + (py - cy) * r / a}`, `Q${cx} ${cy} ${cx + (nx - cx) * r / b} ${cy + (ny - cy) * r / b}`);
+    }
+    const [lx, ly] = points[points.length - 1];
+    d.push(`L${lx} ${ly}`);
+    return d.join(" ");
+  }
+  // The route of a line to a parent in the child's own row, kept in the gaps so no card in between hides it: up from the
+  // child's top into the gap above the row, along it to the gap beside the parents' cards (halfway to the next card toward
+  // the child), down past the row, and up into the bottom of the parent's card, turning just above the marriage label.
+  function sameRowPath(child, parent, x1, y1, x2, y2) {
+    const dir = Math.sign(x1 - x2);
+    const toChild = n => n.x + dir * sizeOf(n).w / 2, toParent = n => n.x - dir * sizeOf(n).w / 2;
+    const couple = [child.father, child.mother].map(id => nodes.get(id)).filter(p => p && p.gen === parent.gen);
+    const edge = dir * Math.max(...couple.map(n => dir * toChild(n)));
+    const beyond = [...nodes.values()].filter(n => n.gen === parent.gen && !couple.includes(n) && dir * (toParent(n) - edge) > 0);
+    const next = dir * Math.min(dir * toParent(child), ...beyond.map(n => dir * toParent(n)));
+    const xg = (edge + next) / 2;
+    const yHigh = Math.min(y1, parent.y - sizeOf(parent).h / 2) - G.sameRowRise * G.genGap;
+    const yLow = y2 + G.sameRowDrop * G.genGap;
+    return rounded([[x1, y1], [x1, yHigh], [xg, yHigh], [xg, yLow], [x2, yLow], [x2, y2]], G.radius);
+  }
+
   function thread(child, parent, lineage, x1, x2) {
     const ghost = parent.kind === "ghost";
     // A link known only from an index entry is drawn dashed (the key explains it).
@@ -726,14 +764,14 @@ body.drawer-open .scrim { opacity: 1; pointer-events: auto; }
     // An unproven link (status "hypothesis") fades from full colour at the child to faint at the uncertain parent.
     const unproven = !ghost && (child.father === parent.id ? child.fatherUnproven : child.motherUnproven);
     const y1 = child.y - sizeOf(child).h / 2;
-    // A parent whose card stands in the child's own row (or lower) is joined top to top by an arch over the row.
-    const arch = parent.gen <= child.gen;
-    const y2 = arch ? parent.y - sizeOf(parent).h / 2 : parent.y + sizeOf(parent).h / 2;
+    const y2 = parent.y + sizeOf(parent).h / 2;
     const mid = (y1 + y2) / 2;
-    const rise = G.archRise * G.genGap;
+    // A parent whose card stands in the child's own row (or, never so far, lower) gets a thinner line from the bottom of
+    // the parent's card to the top of the child's (the user's choice, 2026-12-09; the key explains it).
+    const sameRow = parent.gen <= child.gen;
     const path = el("path", {
       class: `thread ${ghost ? "ghost" : "lin-" + lineage}${byIndex ? " by-index" : ""}${unproven ? " unproven" : ""}`,
-      d: arch ? `M${x1} ${y1} C${x1} ${y1 - rise} ${x2} ${y2 - rise} ${x2} ${y2}` : `M${x1} ${y1} C${x1} ${mid} ${x2} ${mid} ${x2} ${y2}`,
+      d: sameRow ? sameRowPath(child, parent, x1, y1, x2, y2) : `M${x1} ${y1} C${x1} ${mid} ${x2} ${mid} ${x2} ${y2}`,
     }, layers.threads);
     if (unproven) {
       const id = `fade-${child.id}-${parent.id}`;
@@ -743,7 +781,7 @@ body.drawer-open .scrim { opacity: 1; pointer-events: auto; }
       el("stop", { offset: 1, style: `stop-color: var(--lin-${lineage}); stop-opacity: ${G.unprovenFadeEnd}` }, grad);
       path.style.stroke = `url(#${id})`;
     }
-    if (!ghost) path.style.setProperty("--w", widthAt(parent.gen));
+    if (!ghost) path.style.setProperty("--w", widthAt(parent.gen) * (sameRow ? G.sameRowWidth : 1));
     path.dataset.gen = parent.gen;
     for (const id of [child.id, parent.id]) {
       if (!threadsOf.has(id)) threadsOf.set(id, []);
